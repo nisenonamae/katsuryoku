@@ -308,7 +308,7 @@ const SE = (() => {
 <script>
 (function(){
 "use strict";
-const APP_VERSION = "2026-10-12 r1";
+const APP_VERSION = "2026-10-13 r2";
 const DATA = "roadmap/apps/katsuryoku/data.json", LOGDIR = "roadmap/apps/katsuryoku/log";
 const POMO_DIR = "roadmap/apps/pomodoro/log", APPLOG_DIR = "roadmap/tasks/applog";
 const KEY_CONN = "katsuryoku-conn", KEY_LOCAL = "katsuryoku-local";
@@ -333,6 +333,8 @@ const fmtH = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60;
 /* ───────── 決まり ───────── */
 // バッテリー:時間とともに減る。儀式と誓いで充電
 function battNow(b, now, drain){ const h = Math.max(0, (now - (b.at || now)) / 3600e3); return Math.max(0, Math.min(100, (+b.v || 0) - h * (+drain || 0))); }
+// まだ一度も充電していないと、いつの値かの時刻が空のまま。空なら今の時刻を入れて、ここから減らしはじめる
+function stampBatt(){ const b = state.data.batt || {}; if (b.at) return false; state.data.batt = { v: b.v != null ? +b.v : 60, at: Date.now() }; return true; }
 // 儀式の充電:前の儀式から3時間たっていれば満額、それより早ければ少しだけ(何度も開くだけで満タンにならないように)
 function riteGain(lastAt, now, full){ return !lastAt || now - lastAt >= 3 * 3600e3 ? full : Math.round(full / 5); }
 const ANSWER_GAIN = { done: 20, part: 10, no: 0 };
@@ -441,7 +443,7 @@ async function loadAll(){
   const st = document.getElementById("conn-status"); if (st) { st.classList.remove("err"); st.textContent = "読み込んでいます…"; }
   try {
     const d = await readJson(DATA);
-    if (d.data) { state.data = Object.assign(clone(DEFAULTS), d.data); state.dataSha = d.sha; } else { state.dataSha = null; await saveData(); }
+    if (d.data) { state.data = Object.assign(clone(DEFAULTS), d.data); state.dataSha = d.sha; if (stampBatt()) await saveData(); } else { state.dataSha = null; stampBatt(); await saveData(); }
     const own = await readMonths(LOGDIR);
     for (const e of state.pending) { const m = e.date.slice(0, 7); own[m] = own[m] || { version: 1, entries: [] }; if (!(own[m].entries || []).some(x => x.id === e.id)) (own[m].entries = own[m].entries || []).push(e); }
     state.logs = own;
@@ -701,6 +703,7 @@ function boot(){
   if ("serviceWorker" in navigator && !window.__kbTest) navigator.serviceWorker.register("./sw.js").catch(() => {});
   const local = lsGet(KEY_LOCAL, null);
   if (local) { state.data = Object.assign(clone(DEFAULTS), local.data || {}); state.logs = local.logs || {}; state.pending = local.pending || []; }
+  if (stampBatt()) saveLocal();
   const c = lsGet(KEY_CONN, null);
   document.getElementById("c-owner").value = c ? c.owner : ""; document.getElementById("c-repo").value = c ? c.repo : "notion-daily";
   document.getElementById("c-branch").value = c ? c.branch : "main"; document.getElementById("c-token").value = c ? c.token : "";
